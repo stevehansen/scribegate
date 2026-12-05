@@ -28,9 +28,11 @@ All endpoints require authentication unless marked otherwise. Use either:
 | `GET` | `/api/v1/auth/me` | Yes | Current user info |
 | `GET` | `/api/v1/auth/me/quota` | Yes | Current user tier limits and usage |
 | `PUT` | `/api/v1/auth/preferences` | Yes | Update theme preference |
-| `POST` | `/api/v1/auth/tokens` | Yes | Create API token |
-| `GET` | `/api/v1/auth/tokens` | Yes | List API tokens |
-| `DELETE` | `/api/v1/auth/tokens/{id}` | Yes | Revoke API token |
+| `POST` | `/api/v1/auth/tokens` | Session | Create API token |
+| `GET` | `/api/v1/auth/tokens` | Session | List API tokens |
+| `DELETE` | `/api/v1/auth/tokens/{id}` | Session | Revoke API token |
+
+**Auth = `Session`** means an interactive JWT/OIDC session is required: these endpoints reject API-token (`sg_`) authentication so a leaked token cannot mint or revoke tokens. The `/api/v1/admin/*` endpoints enforce the same restriction on top of the Admin role.
 
 ### SSO/OIDC
 

@@ -31,9 +31,16 @@ public class SqliteDocumentStore(ScribegateDbContext db) : IDocumentStore
     public async Task<Document?> GetByPathAsync(Guid repositoryId, string path, bool includeArchived = false, CancellationToken ct = default)
         => await db.Documents
             .Include(d => d.CurrentRevision)
-            .FirstOrDefaultAsync(d => d.RepositoryId == repositoryId
+            .Where(d => d.RepositoryId == repositoryId
                 && d.Path == path
-                && (includeArchived || !d.IsArchived), ct);
+                && (includeArchived || !d.IsArchived))
+            // At most one LIVE row per (repo, path) (filtered unique index), but
+            // several ARCHIVED rows can share a path. Prefer the live row, then the
+            // most-recently-archived, so includeArchived lookups stay deterministic
+            // (e.g. ArchiveAsync must find the live doc, not an archived namesake).
+            .OrderBy(d => d.IsArchived)
+            .ThenByDescending(d => d.ArchivedAt)
+            .FirstOrDefaultAsync(ct);
 
     public async Task<Document> CreateAsync(Document document, CancellationToken ct = default)
     {
