@@ -36,8 +36,14 @@ public class ApiTokenPrivilegeTests
             .Should().Be(HttpStatusCode.Forbidden);
 
         // Reaching the admin surface with a token → 403 (even though the owner is
-        // a site admin).
+        // a site admin). Covers all three admin-gated surfaces, each a distinct
+        // route group: /admin/settings, the separate /admin/audit group, and the
+        // admin verbs on /reports.
         (await tokenClient.GetAsync("/api/v1/admin/settings")).StatusCode
+            .Should().Be(HttpStatusCode.Forbidden);
+        (await tokenClient.GetAsync("/api/v1/admin/audit")).StatusCode
+            .Should().Be(HttpStatusCode.Forbidden);
+        (await tokenClient.GetAsync("/api/v1/reports")).StatusCode
             .Should().Be(HttpStatusCode.Forbidden);
 
         // But the token is still a valid credential for ordinary reads.

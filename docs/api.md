@@ -32,7 +32,7 @@ All endpoints require authentication unless marked otherwise. Use either:
 | `GET` | `/api/v1/auth/tokens` | Session | List API tokens |
 | `DELETE` | `/api/v1/auth/tokens/{id}` | Session | Revoke API token |
 
-**Auth = `Session`** means an interactive JWT/OIDC session is required: these endpoints reject API-token (`sg_`) authentication so a leaked token cannot mint or revoke tokens. The `/api/v1/admin/*` endpoints enforce the same restriction on top of the Admin role.
+**Auth = `Session`** means an interactive JWT/OIDC session is required: these endpoints reject API-token (`sg_`) authentication so a leaked token cannot mint or revoke tokens. The same restriction is enforced, on top of the Admin role, across every admin-gated surface: the `/api/v1/admin/*` endpoints, the `/api/v1/admin/audit` log, and the admin verbs on `/api/v1/reports` (`GET /`, `GET /{id}`, `PUT /{id}` — filing a report via `POST /` stays open to tokens).
 
 ### SSO/OIDC
 
