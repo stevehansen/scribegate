@@ -14,7 +14,13 @@ public class DocumentConfiguration : IEntityTypeConfiguration<Document>
 
         builder.Property(d => d.FrontmatterJson).HasMaxLength(8000);
 
-        builder.HasIndex(d => new { d.RepositoryId, d.Path }).IsUnique();
+        // Uniqueness applies to LIVE documents only. Archiving is a soft delete:
+        // an archived row keeps its Path, so an unfiltered unique index would
+        // throw on creating/moving/merging a new document at a previously-archived
+        // path. Filter the index on IsArchived = 0 so archived rows never collide.
+        builder.HasIndex(d => new { d.RepositoryId, d.Path })
+            .IsUnique()
+            .HasFilter("\"IsArchived\" = 0");
         builder.HasIndex(d => new { d.RepositoryId, d.IsArchived });
 
         builder.HasOne(d => d.CurrentRevision)
