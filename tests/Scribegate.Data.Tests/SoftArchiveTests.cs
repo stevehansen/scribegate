@@ -151,6 +151,83 @@ public class SoftArchiveTests
         hits.Should().ContainSingle().Which.DocumentId.Should().Be(live.Id);
     }
 
+    [Fact]
+    public async Task UniqueIndex_AllowsLiveDocument_AtPreviouslyArchivedPath()
+    {
+        await using var fixture = new TempSqliteFixture();
+        await using var db = await fixture.CreateAndMigrateAsync();
+
+        var (user, repo, _) = await SeedAsync(db);
+
+        var archived = new Document
+        {
+            Path = "notes.md", RepositoryId = repo.Id, CreatedById = user.Id,
+            IsArchived = true, ArchivedAt = DateTime.UtcNow, ArchivedById = user.Id,
+        };
+        db.Documents.Add(archived);
+        await db.SaveChangesAsync();
+
+        // A new LIVE document at the same path must be allowed. The old unfiltered
+        // unique index threw "UNIQUE constraint failed: Documents.RepositoryId,
+        // Documents.Path" here (HTTP 500); the filtered index (IsArchived = 0)
+        // only enforces uniqueness over live rows.
+        db.Documents.Add(new Document { Path = "notes.md", RepositoryId = repo.Id, CreatedById = user.Id });
+        var act = async () => await db.SaveChangesAsync();
+        await act.Should().NotThrowAsync();
+    }
+
+    [Fact]
+    public async Task UniqueIndex_AllowsMultipleArchivedDocuments_AtSamePath()
+    {
+        await using var fixture = new TempSqliteFixture();
+        await using var db = await fixture.CreateAndMigrateAsync();
+
+        var (user, repo, _) = await SeedAsync(db);
+
+        db.Documents.Add(new Document
+        {
+            Path = "dup.md", RepositoryId = repo.Id, CreatedById = user.Id,
+            IsArchived = true, ArchivedAt = DateTime.UtcNow.AddMinutes(-5), ArchivedById = user.Id,
+        });
+        await db.SaveChangesAsync();
+
+        db.Documents.Add(new Document
+        {
+            Path = "dup.md", RepositoryId = repo.Id, CreatedById = user.Id,
+            IsArchived = true, ArchivedAt = DateTime.UtcNow, ArchivedById = user.Id,
+        });
+        var act = async () => await db.SaveChangesAsync();
+        await act.Should().NotThrowAsync();
+    }
+
+    [Fact]
+    public async Task GetByPath_IncludingArchived_PrefersLiveRow_OverArchivedNamesake()
+    {
+        await using var fixture = new TempSqliteFixture();
+        await using var db = await fixture.CreateAndMigrateAsync();
+        var documents = new SqliteDocumentStore(db);
+
+        var (user, repo, _) = await SeedAsync(db);
+
+        var archived = new Document
+        {
+            Path = "both.md", RepositoryId = repo.Id, CreatedById = user.Id,
+            IsArchived = true, ArchivedAt = DateTime.UtcNow, ArchivedById = user.Id,
+        };
+        var live = new Document { Path = "both.md", RepositoryId = repo.Id, CreatedById = user.Id };
+        db.Documents.Add(archived);
+        db.Documents.Add(live);
+        await db.SaveChangesAsync();
+
+        // Deterministic: with both a live and an archived row at the path, the
+        // include-archived lookup must return the LIVE one (so ArchiveAsync
+        // targets the live doc rather than no-op'ing on an archived namesake).
+        var found = await documents.GetByPathAsync(repo.Id, "both.md", includeArchived: true);
+        found.Should().NotBeNull();
+        found!.Id.Should().Be(live.Id);
+        found.IsArchived.Should().BeFalse();
+    }
+
     private static async Task<(User user, Repository repo, Document doc)> SeedAsync(ScribegateDbContext db)
     {
         var user = new User { Username = "alice", Email = "alice@example.com" };

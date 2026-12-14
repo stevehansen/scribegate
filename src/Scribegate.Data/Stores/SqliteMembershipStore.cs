@@ -70,8 +70,13 @@ public class SqliteMembershipStore(ScribegateDbContext db) : IMembershipStore
     public async Task<IReadOnlyList<Guid>> ListReviewerIdsAsync(
         Guid repositoryId, Guid? excludeUserId, CancellationToken ct = default)
     {
+        // Role is persisted via HasConversion<string>(), so a relational compare
+        // (`>= Reviewer`) would translate to a LEXICOGRAPHIC SQL comparison where
+        // "Admin" < "Reviewer" — silently excluding repo Admins. Match the
+        // canonical AuthorizationHelper.CanReview set with explicit equality.
         var query = db.RepositoryMemberships
-            .Where(m => m.RepositoryId == repositoryId && m.Role >= RepositoryRole.Reviewer);
+            .Where(m => m.RepositoryId == repositoryId
+                && (m.Role == RepositoryRole.Reviewer || m.Role == RepositoryRole.Admin));
         if (excludeUserId is { } excluded)
             query = query.Where(m => m.UserId != excluded);
         return await query.Select(m => m.UserId).ToListAsync(ct);

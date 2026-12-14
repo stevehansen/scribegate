@@ -15,7 +15,7 @@ namespace Scribegate.Data.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "10.0.6");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.11");
 
             modelBuilder.Entity("Scribegate.Core.Entities.ApiToken", b =>
                 {
@@ -244,7 +244,8 @@ namespace Scribegate.Data.Migrations
                     b.HasIndex("RepositoryId", "IsArchived");
 
                     b.HasIndex("RepositoryId", "Path")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"IsArchived\" = 0");
 
                     b.ToTable("Documents");
                 });
