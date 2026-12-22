@@ -21,7 +21,8 @@ public class ShareLinkMediaTests
         Authenticate(owner, ownerToken);
 
         var repo = await CreateRepoAsync(owner, "shared");
-        await CreateDocumentAsync(owner, repo, "guide.md");
+        // The shared document must reference the asset for a viewer to fetch it.
+        await CreateDocumentAsync(owner, repo, "guide.md", "# Guide\n\n![diagram](diagram.png)");
         var assetBytes = await UploadMediaAsync(owner, repo, "diagram.png");
         var created = await CreateShareAsync(owner, repo, "guide.md");
 
@@ -58,6 +59,59 @@ public class ShareLinkMediaTests
             $"/api/v1/shares/{share.Token}/media/by-name/diagram.png");
 
         resp.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Anonymous_CannotFetch_UnreferencedAsset_FromSameRepo()
+    {
+        await using var factory = new ScribegateWebAppFactory();
+        var owner = factory.CreateClient();
+        var (_, ownerToken) = await RegisterAsync(owner, "owner");
+        Authenticate(owner, ownerToken);
+
+        var repo = await CreateRepoAsync(owner, "same-repo-leak");
+        // The shared doc references diagram.png only — NOT secret.png.
+        await CreateDocumentAsync(owner, repo, "guide.md", "# Guide\n\n![diagram](diagram.png)");
+        await UploadMediaAsync(owner, repo, "diagram.png");
+        await UploadMediaAsync(owner, repo, "secret.png");
+        var share = await CreateShareAsync(owner, repo, "guide.md");
+
+        var anonymous = factory.CreateClient();
+
+        // The referenced asset is served...
+        (await anonymous.GetAsync($"/api/v1/shares/{share.Token}/media/by-name/diagram.png"))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // ...but an UNREFERENCED asset in the same (private) repo must not leak.
+        (await anonymous.GetAsync($"/api/v1/shares/{share.Token}/media/by-name/secret.png"))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task ArchivedDocument_ShareLink_StopsServing_DocumentAndMedia()
+    {
+        await using var factory = new ScribegateWebAppFactory();
+        var owner = factory.CreateClient();
+        var (_, ownerToken) = await RegisterAsync(owner, "owner");
+        Authenticate(owner, ownerToken);
+
+        var repo = await CreateRepoAsync(owner, "archive-cutoff");
+        await CreateDocumentAsync(owner, repo, "guide.md", "# Guide\n\n![diagram](diagram.png)");
+        await UploadMediaAsync(owner, repo, "diagram.png");
+        var share = await CreateShareAsync(owner, repo, "guide.md");
+
+        // Soft-delete (archive) the shared document.
+        var archive = await owner.PostAsync(
+            $"/api/v1/repositories/{repo.Owner}/{repo.Slug}/documents/archive/guide.md", null);
+        archive.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var anonymous = factory.CreateClient();
+
+        // Archiving must cut off the live share link entirely — document and media.
+        (await anonymous.GetAsync($"/api/v1/shares/{share.Token}"))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await anonymous.GetAsync($"/api/v1/shares/{share.Token}/media/by-name/diagram.png"))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
     // The media path now shares the document path's lifecycle contract: a revoked
@@ -170,11 +224,12 @@ public class ShareLinkMediaTests
         return (await response.Content.ReadFromJsonAsync<RepoBody>())!;
     }
 
-    private static async Task CreateDocumentAsync(HttpClient client, RepoBody repo, string path)
+    private static async Task CreateDocumentAsync(
+        HttpClient client, RepoBody repo, string path, string content = "# Seed")
     {
         var response = await client.PostAsJsonAsync(
             $"/api/v1/repositories/{repo.Owner}/{repo.Slug}/documents",
-            new { path, content = "# Seed", message = "seed" });
+            new { path, content, message = "seed" });
         response.StatusCode.Should().Be(HttpStatusCode.Created);
     }
 

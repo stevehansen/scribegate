@@ -30,6 +30,7 @@ It is **not** the propose→review workflow — a `Proposal` never mutates a doc
 - **A slug must clear both the pattern *and* the reserved-word denylist.** `SlugHelper.IsValidSlug` enforces both; `SlugHelper.GenerateSlug` enforces *neither* — it only transliterates. Generating a slug from a repo named "Docs" yields the reserved slug `docs`, so the caller must validate after generating.
 - **Paths are normalized before validation, and `.md` is forced.** `PathHelper.NormalizePath` backslash-folds, strips a leading `/`, and appends `.md`; `IsValidPath` then rejects `..`, NUL, and anything over 500 chars. Store only normalized paths.
 - **Delete means archive.** `DELETE /documents/{path}` soft-archives. Store reads hide archived rows unless the caller passes `includeArchived: true` (`src/Scribegate.Data/Stores/SqliteDocumentStore.cs`), and the per-repo document quota counts **live** documents only.
+- **`(RepositoryId, Path)` uniqueness is live-only.** The unique index is filtered on `IsArchived = 0` (`DocumentConfiguration`), so archiving frees the path: a new document can be created/moved/merged onto a previously-archived path. Consequences: (a) collision checks must use the live-only `GetByPathAsync` (`includeArchived: false`), which they do; (b) multiple *archived* rows may share one path, so `GetByPathAsync(includeArchived: true)` orders live-first then most-recently-archived to stay deterministic (e.g. archive must target the live row, not an archived namesake).
 - **Read visibility failure is a 404, never a 403.** `AuthorizationHelper.CanReadRepositoryAsync` returning false must surface as "not found" so membership presence isn't an oracle for private-repo existence. Full RBAC model in [access](access.md).
 - **Frontmatter parsing never throws and never half-applies.** `FrontmatterService.Parse` returns `(null, originalContent)` on malformed YAML — the whole document becomes body and `FrontmatterJson` stays null.
 
@@ -59,7 +60,7 @@ It is **not** the propose→review workflow — a `Proposal` never mutates a doc
 ## Executable references
 
 - `tests/Scribegate.Core.Tests/DocumentCommandServiceTests.cs` (21 tests) — **the authority** for create/update/move/archive/unarchive outcomes: path collisions, quota refusal, and the unarchive-collides-with-live-doc rule.
-- `tests/Scribegate.Data.Tests/RevisionTests.cs` (4), `tests/Scribegate.Data.Tests/SoftArchiveTests.cs` (5), `tests/Scribegate.Data.Tests/QuotaTests.cs` (6) — revision chaining, archive filtering across listings, and live-only quota counting against real SQLite.
+- `tests/Scribegate.Data.Tests/RevisionTests.cs` (4), `tests/Scribegate.Data.Tests/SoftArchiveTests.cs` (8), `tests/Scribegate.Data.Tests/QuotaTests.cs` (6) — revision chaining, archive filtering across listings, the filtered-unique-index behavior (live document at an archived path, multiple archived rows at one path, live-preferred lookup), and live-only quota counting against real SQLite.
 - `tests/Scribegate.Data.Tests/FullTextSearchTests.cs` — pins the trigger behaviour the `FixFtsRowidJoin` migration exists for.
 - `tests/Scribegate.Web.Tests/OwnerSlugRoutingTests.cs` (9) — settles owner/slug resolution and the same-slug-different-owner case.
 - `tests/Scribegate.Web.Tests/SearchEndToEndTests.cs` (6), `tests/Scribegate.Web.Tests/FrontmatterServiceTests.cs` (3).

@@ -9,7 +9,11 @@ public static class AuditEndpoints
     {
         var group = routes.MapGroup("/api/v1/admin/audit")
             .WithTags("Audit")
-            .RequireAuthorization();
+            .RequireAuthorization()
+            // Reading the audit log (actor usernames, IPs, event details) is an
+            // admin operation — an unscoped API token must not reach it. This group
+            // is separate from the /api/v1/admin group, so it needs its own filter.
+            .AddEndpointFilter<DenyApiTokenAuthFilter>();
 
         group.MapGet("/", ListAuditEvents);
         group.MapGet("/{id:guid}", GetAuditEvent);
