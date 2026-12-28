@@ -24,7 +24,7 @@ Owns the append-only `AuditEvent` log **and** the domain-event bus, because audi
 ## Key files / reuse
 
 - `src/Scribegate.Core/Events/IDomainEvent.cs` + `IDomainEventScope.cs` — the phase contract, stated in their doc-comments.
-- `src/Scribegate.Data/Events/ScribegateTransaction.cs` + `DomainEventSaveChangesInterceptor.cs` — the two flush paths.
+- `src/Scribegate.Data/Events/ScribegateTransaction.cs` + `DomainEventSaveChangesInterceptor.cs` + `src/Scribegate.Web/Events/DeferredEventFlushMiddleware.cs` — the three flush paths (commit, interceptor, request-terminal backstop), all gated on `depth == 0`.
 - `src/Scribegate.Web/Api/AuditService.cs` — the only audit writer. Add a new type to `AuditEventTypes`, never a literal.
 
 ## Gotchas
@@ -32,5 +32,6 @@ Owns the append-only `AuditEvent` log **and** the domain-event bus, because audi
 - `AuditService` pulls the IP from the ambient `HttpContext` — anything logged from a background worker records a null IP silently.
 - The prune runs at startup then every 24 h; a short-lived process may never complete one.
 - `FlushDeferredAsync` snapshots-then-clears, so events published *by* a deferred handler need another drain — don't rely on cascades.
+- Write paths publish *after* their stores auto-save, so the interceptor sees an empty queue; `DeferredEventFlushMiddleware` is the backstop that actually drains them post-endpoint. It flushes only on a non-faulted pipeline, so rolled-back work still emits nothing — don't swallow a rollback and return 2xx.
 - The sync `SavedChanges` path blocks on the async flush by design (losing events would be worse).
 - Archiving writes audit `document.archived` but webhook `document.deleted` — two vocabularies, deliberately.

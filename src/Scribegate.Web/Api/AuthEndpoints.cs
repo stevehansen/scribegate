@@ -17,9 +17,12 @@ public static class AuthEndpoints
         group.MapGet("/me", GetMe).RequireAuthorization();
         group.MapGet("/me/quota", GetMyQuota).RequireAuthorization();
         group.MapPut("/preferences", UpdatePreferences).RequireAuthorization();
-        group.MapPost("/tokens", CreateApiToken).RequireAuthorization();
-        group.MapGet("/tokens", ListApiTokens).RequireAuthorization();
-        group.MapDelete("/tokens/{id:guid}", DeleteApiToken).RequireAuthorization();
+        // Credential management requires an interactive session — an API token
+        // must not mint, enumerate, or revoke tokens (self-propagation / recon
+        // if a token leaks). See DenyApiTokenAuthFilter.
+        group.MapPost("/tokens", CreateApiToken).RequireAuthorization().AddEndpointFilter<DenyApiTokenAuthFilter>();
+        group.MapGet("/tokens", ListApiTokens).RequireAuthorization().AddEndpointFilter<DenyApiTokenAuthFilter>();
+        group.MapDelete("/tokens/{id:guid}", DeleteApiToken).RequireAuthorization().AddEndpointFilter<DenyApiTokenAuthFilter>();
 
         return group;
     }

@@ -104,6 +104,23 @@ public static class SafeMarkdownRenderer
         return writer.ToString();
     }
 
+    // The set of bare-filename media references inside a document body, using
+    // the SAME resolution rule the renderer and client apply (TryGetBareFilename).
+    // Lets a share-scoped media endpoint serve only the assets the shared document
+    // actually references, instead of every asset in the (possibly private) repo.
+    // Case-insensitive membership only widens to case-variants of names already
+    // referenced, so the "no unreferenced asset" property holds regardless.
+    public static IReadOnlySet<string> CollectReferencedFilenames(string body)
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        Render(body, rewriteLink: ctx =>
+        {
+            if (ctx.TryGetBareFilename(out var filename))
+                names.Add(filename);
+        });
+        return names;
+    }
+
     // Parity escape hatch: parse + render through the SAME pipeline with NO
     // scrub — byte-identical to today's Markdig.Markdown.ToHtml(md, Pipeline).
     // internal (InternalsVisibleTo "Scribegate.Web.Tests" already exists), so

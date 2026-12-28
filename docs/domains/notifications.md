@@ -47,6 +47,7 @@ It is **not** outbound HTTP to third-party subscribers ([webhooks](webhooks.md))
 - **A full email queue drops the message with a log warning only** — no retry, no dead-letter, and the notification row stays `EmailSent = false` forever, indistinguishable from "SMTP disabled".
 - **The worker does not retry.** One SMTP attempt per envelope; a transient failure loses the email (the inbox entry survives).
 - **`NotifyAsync` is one row plus one enqueue per recipient**, called in a loop for reviewer fan-out — a large reviewer set means N settings lookups and N preference reads inside a deferred handler.
+- **The reviewer audience is `Reviewer` + `Admin`, by explicit equality.** `SqliteMembershipStore.ListReviewerIdsAsync` must match `AuthorizationHelper.CanReview`. It cannot use a relational `Role >= Reviewer` comparison: `RepositoryMembership.Role` is persisted via `HasConversion<string>()`, so `>=` becomes a lexicographic SQL compare where `"Admin" < "Reviewer"` and repo Admins silently drop out of every proposal/review notification. Never ordinal-compare a string-converted enum.
 - **SMTP credentials live in the database** (`SystemSetting`), which is why the settings table is classified confidential in `STRIDE.md`.
 
 ## Executable references

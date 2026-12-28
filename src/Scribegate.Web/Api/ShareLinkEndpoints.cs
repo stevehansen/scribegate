@@ -317,8 +317,17 @@ public static class ShareLinkEndpoints
         // a doc with N inline images must not inflate the link's access count.
         var resolution = await resolver.ResolveAsync(token, DateTime.UtcNow, ct);
         if (resolution.State != ShareState.Ok) return resolution.ToError();
+        var share = resolution.Share!;
+
+        // A single-document share only authorizes the assets THAT document
+        // references — not every asset in the repo. Without this gate, an
+        // anonymous recipient of one shared doc could probe arbitrary filenames
+        // and pull confidential media from the same (private) repository.
+        var referenced = SafeMarkdownRenderer.CollectReferencedFilenames(share.Revision.Content);
+        if (!referenced.Contains(fileName))
+            return ApiResults.NotFound("Media", fileName);
 
         return await RepoMediaResolver.StreamByNameAsync(
-            mediaAssets, resolution.Share!.Repository.Id, fileName, ct);
+            mediaAssets, share.Repository.Id, fileName, ct);
     }
 }

@@ -15,12 +15,15 @@ public static class ReportEndpoints
         var group = routes.MapGroup("/api/v1/reports")
             .WithTags("Reports");
 
+        // Filing a report is an ordinary authenticated action — API tokens allowed.
         group.MapPost("/", CreateReport).RequireAuthorization().RequireRateLimiting("report");
 
-        // Admin endpoints
-        group.MapGet("/", ListReports).RequireAuthorization();
-        group.MapGet("/{id:guid}", GetReport).RequireAuthorization();
-        group.MapPut("/{id:guid}", ResolveReport).RequireAuthorization();
+        // Admin endpoints — reading/resolving the moderation queue (reporter
+        // identities, targets) is admin-only and must reject API-token auth, like
+        // the rest of the admin surface. See DenyApiTokenAuthFilter.
+        group.MapGet("/", ListReports).RequireAuthorization().AddEndpointFilter<DenyApiTokenAuthFilter>();
+        group.MapGet("/{id:guid}", GetReport).RequireAuthorization().AddEndpointFilter<DenyApiTokenAuthFilter>();
+        group.MapPut("/{id:guid}", ResolveReport).RequireAuthorization().AddEndpointFilter<DenyApiTokenAuthFilter>();
     }
 
     private static async Task<IResult> CreateReport(

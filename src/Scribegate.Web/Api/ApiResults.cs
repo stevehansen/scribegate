@@ -12,6 +12,14 @@ public static class ApiResults
             Details = $"Check that the {resource.ToLowerInvariant()} exists. Use the list endpoint to see available resources.",
         }}, statusCode: 404);
 
+    public static IResult Forbidden(string message, string details, string code = "FORBIDDEN") =>
+        Results.Json(new { error = new ApiError
+        {
+            Code = code,
+            Message = message,
+            Details = details,
+        }}, statusCode: 403);
+
     public static IResult Conflict(string code, string message, string details, string? field = null) =>
         Results.Json(new { error = new ApiError
         {

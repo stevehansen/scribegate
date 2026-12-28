@@ -469,6 +469,11 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
 
+// Drains deferred domain events (webhooks, notifications) after each endpoint
+// runs — see DeferredEventFlushMiddleware. Must wrap endpoint execution, so it
+// is registered before the MapXxx endpoints below.
+app.UseMiddleware<Scribegate.Web.Events.DeferredEventFlushMiddleware>();
+
 // Health check
 app.MapHealthChecks("/healthz");
 

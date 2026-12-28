@@ -147,6 +147,42 @@ public class ProposalFlowTests
         body!.Error!.Code.Should().Be("SELF_REVIEW_NOT_ALLOWED");
     }
 
+    // Deferred domain-event handlers (notifications, webhooks) were enqueued
+    // after the request's final SaveChanges and never flushed, so every Notify* /
+    // Webhook* handler was silently dropped. Opening a proposal must now create an
+    // in-app notification for the repo's reviewers — which also exercises that repo
+    // Admins ARE in the reviewer set (the string-enum comparison fix).
+    [Fact]
+    public async Task ProposalCreated_DeliversDeferredReviewerNotification()
+    {
+        await using var factory = new ScribegateWebAppFactory();
+
+        var alice = factory.CreateClient();
+        var (_, aliceToken) = await RegisterAsync(alice, "alice");
+        Authenticate(alice, aliceToken);
+        await SetSettingAsync(alice, "account.age_gate_hours", "0");
+
+        var repo = await CreateRepoAsync(alice, "Docs", "notify-flow");
+        await CreateDocumentAsync(alice, repo.Owner, repo.Slug, "intro.md", "# Intro\n");
+
+        var bob = factory.CreateClient();
+        var (bobUsername, bobToken) = await RegisterAsync(bob, "bob");
+        Authenticate(bob, bobToken);
+        await AddMemberAsync(alice, repo.Owner, repo.Slug, bobUsername, "Contributor");
+
+        var createResp = await bob.PostAsJsonAsync(
+            $"/api/v1/repositories/{repo.Owner}/{repo.Slug}/proposals",
+            new { title = "Tweak", documentPath = "intro.md", content = "# Intro\n\nv2.\n" });
+        createResp.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // Alice is the repo Admin — a reviewer, and not the proposal author — so
+        // the deferred NotifyProposalCreated handler must have reached her.
+        var notifications = await alice.GetFromJsonAsync<NotificationsBody>("/api/v1/notifications");
+        notifications.Should().NotBeNull();
+        notifications!.UnreadCount.Should().BeGreaterThan(0,
+            because: "the deferred proposal-created notification must fire for repo reviewers");
+    }
+
     private static void Authenticate(HttpClient client, string token) =>
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
@@ -237,6 +273,8 @@ public class ProposalFlowTests
     {
         public Guid Id { get; set; }
     }
+
+    private sealed class NotificationsBody { public int UnreadCount { get; set; } }
 
     private sealed class ErrorEnvelopeBody { public ErrorBody? Error { get; set; } }
 

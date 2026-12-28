@@ -14,7 +14,10 @@ public static class AdminEndpoints
     {
         var group = routes.MapGroup("/api/v1/admin")
             .WithTags("Admin")
-            .RequireAuthorization();
+            .RequireAuthorization()
+            // Admin operations (settings, secrets, tiers) require an interactive
+            // session — an unscoped API token must never reach them.
+            .AddEndpointFilter<DenyApiTokenAuthFilter>();
 
         group.MapGet("/settings", ListSettings);
         group.MapPut("/settings/{key}", UpdateSetting);

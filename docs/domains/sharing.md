@@ -29,6 +29,8 @@ The consuming path is a small module rather than a single entity, and that's the
 - **A link is live *through* its expiry instant.** `ShareLinkLifecycle.IsExpired` is `ExpiresAt < now` — strictly after. Both the consume path and the owner-facing listing use these predicates so the boundary tick agrees.
 - **Revocation beats expiry.** The resolver checks `RevokedAt` first, so a revoked-and-expired link reports `Revoked`.
 - **A pinned revision wins over the document's current one.** `link.Revision ?? document.CurrentRevision`; a document with no current revision resolves to `NotFound`.
+- **Archiving a document cuts off its live share links.** The resolver returns `NotFound` when `Document.IsArchived`, so a soft-deleted document (and its media) stops serving through tokens already handed out — not just through authenticated routes.
+- **A share-scoped media route serves only what the shared revision references.** `ResolveShareMediaByName` gates the filename against `SafeMarkdownRenderer.CollectReferencedFilenames(share.Revision.Content)` before touching `RepoMediaResolver`. A single-document share therefore cannot be used to probe arbitrary filenames and pull unreferenced (confidential) assets from the same repository.
 - **Tokens are stored hashed, never in plaintext.** `ShareLinkTokenService`: 32 random bytes, `sl_` prefix, SHA-256 → base64 for storage. The raw token is returned exactly once, in the create response.
 - **Creation is Contributor+; revocation is creator-or-repo-admin.** The create gate is inline in the endpoint (`AuthorizationHelper.CanContribute`); revoke goes through `ShareLinkPolicy.CanRevoke`.
 - **Expiry defaults to 7 days and is capped at 365** (`ShareLinkTokenDefaults`). A pinned `RevisionId` must belong to the target document.
@@ -49,7 +51,7 @@ The consuming path is a small module rather than a single entity, and that's the
 
 ## Gotchas
 
-- **An archived document keeps serving through an existing share link.** Creating a link uses the live-only `IDocumentStore.GetByPathAsync`, so you cannot make one for an archived document — but `GetByTokenHashAsync` applies **no** archive filter and the resolver never checks `Document.IsArchived`. Archiving therefore does *not* cut off links already handed out, despite the "archived docs are hidden from share" claim elsewhere in the docs. Revoke the link explicitly. No test covers this path.
+- **`GetByTokenHashAsync` itself applies no archive filter** — the archive cutoff lives in the resolver (`ShareLinkResolver.ResolveAsync` returns `NotFound` on `Document.IsArchived`), not in the store include. A new consume surface that bypasses the resolver would re-expose archived documents; route everything through the resolver.
 - **`ToError()` throws on an `Ok` resolution** — by design, to catch a caller that forgot to branch on `State` first.
 - **The resolver relies on eager loading.** `GetByTokenHashAsync` includes repository→owner, document→current revision, and the pinned revision; the `IRevisionStore` fetch inside the resolver is only a defensive fallback, and `share.Repository.Owner!` in the endpoint is null-forgiving *because* of that store contract. Changing the includes breaks the endpoint, not the resolver.
 - **`PolicyResult` can't express this domain's statuses** (it models only 200/403/409/422), which is why share lifecycle needs its own mapper.
@@ -59,7 +61,7 @@ The consuming path is a small module rather than a single entity, and that's the
 
 - `tests/Scribegate.Core.Tests/ShareLinkResolverTests.cs` (14 tests) — **the authority** for the state machine: bad prefix, unknown hash, revoked-before-expired precedence, the exact-equality expiry tick, and pinned-vs-current revision selection.
 - `tests/Scribegate.Web.Tests/ShareLinkEndpointsTests.cs` (5) — the HTTP contract, including 410-vs-404.
-- `tests/Scribegate.Web.Tests/ShareLinkMediaTests.cs` (5) — share-scoped media resolution and its refusals; the only coverage `RepoMediaResolver` has.
+- `tests/Scribegate.Web.Tests/ShareLinkMediaTests.cs` (7) — share-scoped media resolution and its refusals (cross-repo, unreferenced-same-repo asset, archived-document cutoff); the only coverage `RepoMediaResolver` has.
 - `tests/Scribegate.Core.Tests/Authorization/ShareLinkPolicyTests.cs` (3).
 
 ## Links
